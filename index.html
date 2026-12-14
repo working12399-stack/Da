@@ -293,7 +293,54 @@ async function createDepositOrder({ amount, method, channel }) {
   return payload.data; // { order_id, merchant_order_id, amount, status, deeplink, checkout_url, upi_intent }
 }
 
-async function fetchOrderStatus(orderId) {
+async function fetchOrderStatus(orderId)
+function startOrderPolling(orderId, fallbackAmount, onStatusUpdate) {
+  if (activePolls.has(orderId)) return;
+
+  let attempts = 0;
+  const maxAttempts = 100; // ~5 minutes at 3s intervals
+
+  const intervalId = setInterval(async () => {
+    attempts += 1;
+    try {
+      const order = await fetchOrderStatus(orderId);
+      if (onStatusUpdate) {
+        onStatusUpdate(`Order ${order.order_id}: ${order.status}`);
+      }
+
+      if (order.status === "PAID") {
+        clearInterval(intervalId);
+        activePolls.delete(orderId);
+
+        if (creditedOrderIds.has(order.order_id)) return;
+        creditedOrderIds.add(order.order_id);
+
+        const paidAmount = Number(order.amount || fallbackAmount);
+        balance = Number((balance + paidAmount).toFixed(2));
+        updateBalance();
+
+        if (onStatusUpdate) {
+          onStatusUpdate(
+            `Credited ₹${paidAmount.toFixed(2)} for ${order.order_id} (UTR: ${order.utr || "N/A"})`
+          );
+        }
+      } else if (attempts >= maxAttempts) {
+        clearInterval(intervalId);
+        activePolls.delete(orderId);
+        if (onStatusUpdate) {
+          onStatusUpdate(`Polling timed out for ${orderId}. Re-check if needed.`);
+        }
+      }
+    } catch (err) {
+      if (onStatusUpdate) {
+        onStatusUpdate(`Checking ${orderId}: ${err.message}`);
+      }
+    }
+  }, 3000);
+
+  activePolls.set(orderId, intervalId);
+}
+{
   const response = await fetch(
     `${NOVAPAY_API}/api/h2h/order/${encodeURIComponent(orderId)}`,
     { cache: "no-store" }
