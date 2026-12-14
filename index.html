@@ -258,99 +258,15 @@
       <div class="summary" id="depositSummary">
         Method: <strong id="selectedMethodLabel">UPI-QR</strong> · Channel: <strong>Smart pick</strong>
       </div>
-      <div class="status" id="depositStatus" style="margin-top:8px;">Ready for your payment integration.</div>
+      <div class="status" id="depositStatus" style="margin-top:8px;">Ready for NovaPay deposit integration.</div>
     </div>
   </div>
 
   <script>
-  const NOVAPAY_API = "https://novapay-upi-gateway.onrender.com";
-  const creditedOrderIds = new Set();
-  const activePolls = new Map();
+    const NOVAPAY_API = "https://novapay-upi-gateway.onrender.com";
+    const creditedOrderIds = new Set();
+    const activePolls = new Map();
 
-async function createDepositOrder({ amount, method, channel }) {
-  const numericAmount = Number(amount);
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-    throw new Error("Enter a valid deposit amount greater than 0.");
-  }
-
-  const merchantOrderId = `GAME_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-
-  const response = await fetch(`${NOVAPAY_API}/api/h2h/create-order`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      amount: numericAmount,
-      merchant_order_id: merchantOrderId,
-      note: `${method} (${channel}) - ${merchantOrderId}`
-    })
-  });
-
-  const payload = await response.json();
-  if (!response.ok || payload.code !== 200 || !payload.data) {
-    throw new Error(payload.message || "Could not create NovaPay order.");
-  }
-
-  return payload.data; // { order_id, merchant_order_id, amount, status, deeplink, checkout_url, upi_intent }
-}
-
-async function fetchOrderStatus(orderId)
-function startOrderPolling(orderId, fallbackAmount, onStatusUpdate) {
-  if (activePolls.has(orderId)) return;
-
-  let attempts = 0;
-  const maxAttempts = 100; // ~5 minutes at 3s intervals
-
-  const intervalId = setInterval(async () => {
-    attempts += 1;
-    try {
-      const order = await fetchOrderStatus(orderId);
-      if (onStatusUpdate) {
-        onStatusUpdate(`Order ${order.order_id}: ${order.status}`);
-      }
-
-      if (order.status === "PAID") {
-        clearInterval(intervalId);
-        activePolls.delete(orderId);
-
-        if (creditedOrderIds.has(order.order_id)) return;
-        creditedOrderIds.add(order.order_id);
-
-        const paidAmount = Number(order.amount || fallbackAmount);
-        balance = Number((balance + paidAmount).toFixed(2));
-        updateBalance();
-
-        if (onStatusUpdate) {
-          onStatusUpdate(
-            `Credited ₹${paidAmount.toFixed(2)} for ${order.order_id} (UTR: ${order.utr || "N/A"})`
-          );
-        }
-      } else if (attempts >= maxAttempts) {
-        clearInterval(intervalId);
-        activePolls.delete(orderId);
-        if (onStatusUpdate) {
-          onStatusUpdate(`Polling timed out for ${orderId}. Re-check if needed.`);
-        }
-      }
-    } catch (err) {
-      if (onStatusUpdate) {
-        onStatusUpdate(`Checking ${orderId}: ${err.message}`);
-      }
-    }
-  }, 3000);
-
-  activePolls.set(orderId, intervalId);
-}
-{
-  const response = await fetch(
-    `${NOVAPAY_API}/api/h2h/order/${encodeURIComponent(orderId)}`,
-    { cache: "no-store" }
-  );
-  const payload = await response.json();
-  if (!response.ok || payload.code !== 200 || !payload.data) {
-    throw new Error(payload.message || "Could not fetch order status.");
-  }
-  return payload.data; // { order_id, status, amount, utr, ... }
-}
     const balanceEl = document.getElementById("balance");
     const multEl = document.getElementById("mult");
     const gameStatusEl = document.getElementById("gameStatus");
@@ -453,6 +369,91 @@ function startOrderPolling(orderId, fallbackAmount, onStatusUpdate) {
       startBtn.disabled = false;
     }
 
+    async function createDepositOrder({ amount, method, channel }) {
+      const numericAmount = Number(amount);
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        throw new Error("Enter a valid deposit amount greater than 0.");
+      }
+
+      const merchantOrderId = `GAME_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+      const response = await fetch(`${NOVAPAY_API}/api/h2h/create-order`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: numericAmount,
+          merchant_order_id: merchantOrderId,
+          note: `${method} (${channel}) - ${merchantOrderId}`
+        })
+      });
+
+      const payload = await response.json();
+      if (!response.ok || payload.code !== 200 || !payload.data) {
+        throw new Error(payload.message || "Could not create NovaPay order.");
+      }
+
+      return payload.data;
+    }
+
+    async function fetchOrderStatus(orderId) {
+      const response = await fetch(
+        `${NOVAPAY_API}/api/h2h/order/${encodeURIComponent(orderId)}`,
+        { cache: "no-store" }
+      );
+      const payload = await response.json();
+      if (!response.ok || payload.code !== 200 || !payload.data) {
+        throw new Error(payload.message || "Could not fetch order status.");
+      }
+      return payload.data;
+    }
+
+    function startOrderPolling(orderId, fallbackAmount, onStatusUpdate) {
+      if (activePolls.has(orderId)) return;
+
+      let attempts = 0;
+      const maxAttempts = 100;
+
+      const intervalId = setInterval(async () => {
+        attempts += 1;
+        try {
+          const order = await fetchOrderStatus(orderId);
+          if (onStatusUpdate) {
+            onStatusUpdate(`Order ${order.order_id}: ${order.status}`);
+          }
+
+          if (order.status === "PAID") {
+            clearInterval(intervalId);
+            activePolls.delete(orderId);
+
+            if (creditedOrderIds.has(order.order_id)) return;
+            creditedOrderIds.add(order.order_id);
+
+            const paidAmount = Number(order.amount || fallbackAmount);
+            balance = Number((balance + paidAmount).toFixed(2));
+            updateBalance();
+
+            if (onStatusUpdate) {
+              onStatusUpdate(
+                `Credited ₹${paidAmount.toFixed(2)} for ${order.order_id} (UTR: ${order.utr || "N/A"})`
+              );
+            }
+          } else if (attempts >= maxAttempts) {
+            clearInterval(intervalId);
+            activePolls.delete(orderId);
+            if (onStatusUpdate) {
+              onStatusUpdate(`Polling timed out for ${orderId}. Re-check if needed.`);
+            }
+          }
+        } catch (err) {
+          if (onStatusUpdate) {
+            onStatusUpdate(`Checking ${orderId}: ${err.message}`);
+          }
+        }
+      }, 3000);
+
+      activePolls.set(orderId, intervalId);
+    }
+
     // Tab switching
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -485,11 +486,36 @@ function startOrderPolling(orderId, fallbackAmount, onStatusUpdate) {
     startBtn.addEventListener("click", startRound);
     cashBtn.addEventListener("click", cashOut);
 
-    // TODO: Add your payment integration logic here when Deposit is clicked
-    document.getElementById("depositSubmitBtn").addEventListener("click", () => {
-      const amount = Number(document.getElementById("depositInput").value);
-      document.getElementById("depositStatus").textContent =
-        `Selected "${selectedMethod}" (${selectedChannel}) for ₹${amount} — add your API call here.`;
+    const depositSubmitBtn = document.getElementById("depositSubmitBtn");
+    const depositInput = document.getElementById("depositInput");
+    const depositStatusEl = document.getElementById("depositStatus");
+
+    depositSubmitBtn.addEventListener("click", async () => {
+      const amount = Number(depositInput.value);
+      depositSubmitBtn.disabled = true;
+      depositStatusEl.textContent = "Creating deposit order...";
+
+      try {
+        const order = await createDepositOrder({
+          amount,
+          method: selectedMethod,
+          channel: selectedChannel
+        });
+
+        depositStatusEl.textContent = `Order ${order.order_id} created. Opening checkout...`;
+
+        if (order.checkout_url) {
+          window.open(order.checkout_url, "_blank", "noopener,noreferrer");
+        }
+
+        startOrderPolling(order.order_id, amount, (msg) => {
+          depositStatusEl.textContent = msg;
+        });
+      } catch (err) {
+        depositStatusEl.textContent = `Error: ${err.message}`;
+      } finally {
+        depositSubmitBtn.disabled = false;
+      }
     });
 
     updateBalance();
