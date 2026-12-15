@@ -264,6 +264,7 @@
 
   <script>
     const NOVAPAY_API = "https://novapay-upi-gateway.onrender.com";
+    const WEBHOOK_SERVER_URL = "https://novapay-webhook.onrender.com";
     const creditedOrderIds = new Set();
     const activePolls = new Map();
 
@@ -383,7 +384,8 @@
         body: JSON.stringify({
           amount: numericAmount,
           merchant_order_id: merchantOrderId,
-          note: `${method} (${channel}) - ${merchantOrderId}`
+          note: `${method} (${channel}) - ${merchantOrderId}`,
+          notify_url: `${WEBHOOK_SERVER_URL}/webhooks/novapay`
         })
       });
 
@@ -432,9 +434,10 @@
             balance = Number((balance + paidAmount).toFixed(2));
             updateBalance();
 
+            const utrText = order.utr ? `UTR ${order.utr}` : "UTR confirmed";
             if (onStatusUpdate) {
               onStatusUpdate(
-                `Credited ₹${paidAmount.toFixed(2)} for ${order.order_id} (UTR: ${order.utr || "N/A"})`
+                `Confirmed with ${utrText}. Webhook sent if configured (+₹${paidAmount.toFixed(2)} credited)`
               );
             }
           } else if (attempts >= maxAttempts) {
