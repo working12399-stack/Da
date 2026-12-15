@@ -507,9 +507,10 @@
 
         depositStatusEl.textContent = `Order ${order.order_id} created. Opening checkout...`;
 
-        if (order.checkout_url) {
-          window.open(order.checkout_url, "_blank", "noopener,noreferrer");
-        }
+        const checkoutTarget =
+          order.checkout_url ||
+          `${NOVAPAY_API}/pay?order_id=${encodeURIComponent(order.order_id)}`;
+        window.open(checkoutTarget, "_blank", "noopener,noreferrer");
 
         startOrderPolling(order.order_id, amount, (msg) => {
           depositStatusEl.textContent = msg;
